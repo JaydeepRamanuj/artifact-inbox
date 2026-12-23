@@ -61,5 +61,3 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   );
 }
 
-// Private, per-request data: render on demand instead of prerendering.
-export const instant = false;

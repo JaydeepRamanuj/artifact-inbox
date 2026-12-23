@@ -1,16 +1,17 @@
 import { Plug } from "lucide-react";
 import { parseFilters } from "@/lib/filters";
-import { counts, listTasks } from "@/lib/reports";
-import { Shell } from "@/components/inbox/shell";
+import { Shell, loadShell } from "@/components/inbox/shell";
 
 export const metadata = { title: "Artifact Inbox" };
 
 export default async function Home({ searchParams }: PageProps<"/">) {
   const f = parseFilters(await searchParams);
-  const [c, tasks] = await Promise.all([counts(), listTasks()]);
+  const data = await loadShell(f);
+  const c = data.side.counts;
+  const tasks = data.side.tasks;
 
   return (
-    <Shell f={f}>
+    <Shell f={f} data={data}>
       <div className="flex flex-1 items-center justify-center p-10">
         <div className="w-full max-w-md text-center">
           <StackArt />
@@ -69,5 +70,3 @@ function StackArt() {
   );
 }
 
-// Private, per-request data: render on demand instead of prerendering.
-export const instant = false;

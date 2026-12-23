@@ -5,6 +5,7 @@ import { qs, type Filters } from "@/lib/filters";
 import { taskColor, taskLabel } from "@/lib/task-color";
 import { cn } from "@/lib/utils";
 import { BrandMark } from "./brand";
+import { LinkPending } from "@/components/link-pending";
 
 type Task = { task: string; total: number; unread: number };
 
@@ -103,6 +104,7 @@ function SideLink({
       )}
     >
       {children}
+      <LinkPending />
       {!!count && (
         <span
           className={cn(

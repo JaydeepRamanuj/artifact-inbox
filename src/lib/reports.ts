@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { db } from "./db";
 
 export const MAX_HTML_BYTES = 4 * 1024 * 1024;
@@ -126,26 +127,38 @@ export async function listReports(f: ListFilter = {}) {
   return { rows: rows.slice(0, PAGE_SIZE), hasMore: rows.length > PAGE_SIZE, page };
 }
 
-export async function listTasks() {
+export type TaskSummary = { task: string; total: number; unread: number; last_at: Date };
+export type Counts = { all: number; unread: number; starred: number };
+
+/** Tasks and overall counts for the sidebar, in one query; shared within a request. */
+export const sidebarData = cache(async () => {
   const sql = await db();
-  return sql<{ task: string; total: number; unread: number; last_at: Date }[]>`
+  const rows = await sql<(TaskSummary & { starred: number })[]>`
     SELECT task,
            count(*)::int AS total,
            count(*) FILTER (WHERE read_at IS NULL)::int AS unread,
+           count(*) FILTER (WHERE starred)::int AS starred,
            max(created_at) AS last_at
     FROM reports GROUP BY task ORDER BY max(created_at) DESC`;
+  const counts: Counts = { all: 0, unread: 0, starred: 0 };
+  for (const r of rows) {
+    counts.all += r.total;
+    counts.unread += r.unread;
+    counts.starred += r.starred;
+  }
+  const tasks: TaskSummary[] = rows.map((r) => ({ task: r.task, total: r.total, unread: r.unread, last_at: r.last_at }));
+  return { tasks, counts };
+});
+
+export async function listTasks() {
+  return (await sidebarData()).tasks;
 }
 
 export async function counts() {
-  const sql = await db();
-  const [c] = await sql<{ all: number; unread: number; starred: number }[]>`
-    SELECT count(*)::int AS all,
-           count(*) FILTER (WHERE read_at IS NULL)::int AS unread,
-           count(*) FILTER (WHERE starred)::int AS starred
-    FROM reports`;
-  return c;
+  return (await sidebarData()).counts;
 }
 
+/** Full report including its HTML (for /r/[id] and the MCP get_report tool). */
 export async function getReport(id: string) {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
   const sql = await db();
@@ -155,17 +168,22 @@ export async function getReport(id: string) {
   return row ?? null;
 }
 
-/** Previous (older) and next (newer) report in the same task. */
-export async function neighbours(r: ReportMeta) {
+/**
+ * Report metadata (no HTML) plus the older/newer run of the same task, in one
+ * query. Cached per request so the page and its metadata share it.
+ */
+export const getReportView = cache(async (id: string) => {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
   const sql = await db();
-  const [older] = await sql<{ id: string }[]>`
-    SELECT id FROM reports WHERE task = ${r.task} AND created_at < ${r.created_at}
-    ORDER BY created_at DESC LIMIT 1`;
-  const [newer] = await sql<{ id: string }[]>`
-    SELECT id FROM reports WHERE task = ${r.task} AND created_at > ${r.created_at}
-    ORDER BY created_at ASC LIMIT 1`;
-  return { older: older?.id ?? null, newer: newer?.id ?? null };
-}
+  const [row] = await sql<(ReportMeta & { older: string | null; newer: string | null })[]>`
+    SELECT r.id, r.task, r.title, r.summary, r.tags, r.artifact_url, r.created_at, r.read_at, r.starred,
+      (SELECT o.id FROM reports o WHERE o.task = r.task AND o.created_at < r.created_at
+         ORDER BY o.created_at DESC LIMIT 1) AS older,
+      (SELECT n.id FROM reports n WHERE n.task = r.task AND n.created_at > r.created_at
+         ORDER BY n.created_at ASC LIMIT 1) AS newer
+    FROM reports r WHERE r.id = ${id}`;
+  return row ?? null;
+});
 
 export async function setRead(id: string, read: boolean) {
   const sql = await db();

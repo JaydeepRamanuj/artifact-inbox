@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useSyncExternalStore } from "react";
 import { StarButton } from "@/components/star-button";
+import { LinkPending } from "@/components/link-pending";
 import { taskColor, taskLabel } from "@/lib/task-color";
 import { cn } from "@/lib/utils";
 
@@ -104,6 +105,7 @@ function Row({
             aria-current={selected ? "page" : undefined}
           >
             {r.title}
+            <LinkPending spinner className="absolute top-[11px] left-[7px] z-10 size-4 rounded-full bg-pane" />
           </Link>
           {r.summary && (
             <p className="mt-1 line-clamp-2 pr-8 text-[13px] leading-relaxed text-muted-foreground">{r.summary}</p>

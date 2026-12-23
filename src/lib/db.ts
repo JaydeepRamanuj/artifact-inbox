@@ -22,7 +22,8 @@ function client() {
 }
 
 async function ensureSchema(sql: postgres.Sql) {
-  await sql`
+  // One round trip: a simple-protocol query may hold several statements.
+  await sql.unsafe(`
     CREATE TABLE IF NOT EXISTS reports (
       id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
       task         text NOT NULL,
@@ -35,9 +36,11 @@ async function ensureSchema(sql: postgres.Sql) {
       created_at   timestamptz NOT NULL DEFAULT now(),
       read_at      timestamptz,
       starred      boolean NOT NULL DEFAULT false
-    )`;
-  await sql`CREATE INDEX IF NOT EXISTS reports_created_idx ON reports (created_at DESC)`;
-  await sql`CREATE INDEX IF NOT EXISTS reports_task_idx ON reports (task, created_at DESC)`;
+    );
+    CREATE INDEX IF NOT EXISTS reports_created_idx ON reports (created_at DESC);
+    CREATE INDEX IF NOT EXISTS reports_task_idx ON reports (task, created_at DESC);
+    CREATE INDEX IF NOT EXISTS reports_artifact_url_idx ON reports (artifact_url);
+  `);
 }
 
 /** Postgres client with the schema guaranteed to exist. */
