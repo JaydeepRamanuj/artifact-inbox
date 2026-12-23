@@ -16,10 +16,12 @@ import { cn } from "@/lib/utils";
 export function ReportMenu({
   id,
   artifactUrl,
+  back,
   trigger,
 }: {
   id: string;
   artifactUrl: string | null;
+  back: string;
   trigger: React.ReactNode;
 }) {
   const router = useRouter();
@@ -27,7 +29,7 @@ export function ReportMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        className={cn(buttonVariants({ variant: "ghost", size: "icon" }), "size-10")}
+        className={cn(buttonVariants({ variant: "ghost", size: "icon" }), "size-10 rounded-lg text-muted-foreground")}
         aria-label="More actions"
       >
         {trigger}
@@ -37,7 +39,7 @@ export function ReportMenu({
           onClick={() =>
             start(async () => {
               await toggleRead(id, false);
-              router.push("/");
+              router.push(back);
             })
           }
         >

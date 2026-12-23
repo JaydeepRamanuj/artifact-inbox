@@ -6,7 +6,7 @@ import { toggleStar } from "@/app/actions";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
-export function StarButton({ id, starred }: { id: string; starred: boolean }) {
+export function StarButton({ id, starred, size = "md" }: { id: string; starred: boolean; size?: "sm" | "md" }) {
   const [on, setOn] = useOptimistic(starred);
   const [, start] = useTransition();
   return (
@@ -15,7 +15,8 @@ export function StarButton({ id, starred }: { id: string; starred: boolean }) {
       size="icon"
       aria-label={on ? "Unstar" : "Star"}
       aria-pressed={on}
-      className="size-10 shrink-0"
+      title={on ? "Unstar" : "Star"}
+      className={cn("shrink-0 rounded-lg", size === "sm" ? "size-9" : "size-10")}
       onClick={(e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -25,7 +26,12 @@ export function StarButton({ id, starred }: { id: string; starred: boolean }) {
         });
       }}
     >
-      <Star className={cn("size-5", on && "fill-amber-400 text-amber-500")} />
+      <Star
+        className={cn(
+          size === "sm" ? "size-4" : "size-[18px]",
+          on ? "fill-amber-400 text-amber-500" : "text-muted-foreground",
+        )}
+      />
     </Button>
   );
 }

@@ -122,6 +122,16 @@ export async function listTasks() {
     FROM reports GROUP BY task ORDER BY max(created_at) DESC`;
 }
 
+export async function counts() {
+  const sql = await db();
+  const [c] = await sql<{ all: number; unread: number; starred: number }[]>`
+    SELECT count(*)::int AS all,
+           count(*) FILTER (WHERE read_at IS NULL)::int AS unread,
+           count(*) FILTER (WHERE starred)::int AS starred
+    FROM reports`;
+  return c;
+}
+
 export async function getReport(id: string) {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
   const sql = await db();
