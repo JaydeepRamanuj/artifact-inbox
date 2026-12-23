@@ -22,6 +22,8 @@ export type NewReport = {
   summary?: string;
   tags?: string[];
   artifact_url?: string;
+  /** For backfills: when the report was originally made. Defaults to now. */
+  created_at?: string;
   html: string;
 };
 
@@ -63,13 +65,24 @@ export function validateNewReport(r: NewReport): string | null {
   if (!r.task?.trim()) return "task is required";
   if (r.artifact_url && !/^https:\/\//.test(r.artifact_url))
     return "artifact_url must be an https URL";
+  if (r.created_at !== undefined) {
+    const t = Date.parse(r.created_at);
+    if (Number.isNaN(t)) return "created_at must be an ISO 8601 date-time";
+    if (t > Date.now() + 5 * 60_000) return "created_at cannot be in the future";
+  }
   return null;
 }
 
+/** Saves a report. A report whose artifact_url is already stored is not saved twice. */
 export async function createReport(r: NewReport) {
   const sql = await db();
+  if (r.artifact_url) {
+    const [dup] = await sql<{ id: string; created_at: Date }[]>`
+      SELECT id, created_at FROM reports WHERE artifact_url = ${r.artifact_url} LIMIT 1`;
+    if (dup) return { ...dup, duplicate: true };
+  }
   const [row] = await sql<{ id: string; created_at: Date }[]>`
-    INSERT INTO reports (task, title, summary, tags, artifact_url, html, plain_text)
+    INSERT INTO reports (task, title, summary, tags, artifact_url, html, plain_text, created_at)
     VALUES (
       ${taskSlug(r.task)},
       ${r.title.trim().slice(0, 300)},
@@ -77,10 +90,11 @@ export async function createReport(r: NewReport) {
       ${(r.tags ?? []).map((t) => t.trim().toLowerCase()).filter(Boolean).slice(0, 20)},
       ${r.artifact_url ?? null},
       ${r.html},
-      ${htmlToText(r.html)}
+      ${htmlToText(r.html)},
+      ${r.created_at ? new Date(r.created_at) : sql`now()`}
     )
     RETURNING id, created_at`;
-  return row;
+  return { ...row, duplicate: false };
 }
 
 export type ListFilter = {

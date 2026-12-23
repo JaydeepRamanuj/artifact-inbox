@@ -16,7 +16,7 @@ export async function POST(req: Request) {
   if (err) return Response.json({ error: err }, { status: 400 });
   const row = await createReport(body);
   return Response.json(
-    { id: row.id, url: `${baseUrlFrom(req)}/reports/${row.id}` },
-    { status: 201 },
+    { id: row.id, url: `${baseUrlFrom(req)}/reports/${row.id}`, duplicate: row.duplicate },
+    { status: row.duplicate ? 200 : 201 },
   );
 }

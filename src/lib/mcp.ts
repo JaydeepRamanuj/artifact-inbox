@@ -52,6 +52,10 @@ export function buildServer(baseUrl: string) {
           .string()
           .optional()
           .describe("If you also published this as a claude.ai artifact, its URL, kept as a backlink."),
+        created_at: z
+          .string()
+          .optional()
+          .describe("Only when backfilling an older report: when it was originally made (ISO 8601). Leave out for new runs."),
         html: z.string().min(1).describe("The full self-contained HTML document."),
       },
       annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: false },
@@ -62,8 +66,13 @@ export function buildServer(baseUrl: string) {
       const row = await createReport(args);
       const url = `${baseUrl}/reports/${row.id}`;
       return {
-        content: [{ type: "text", text: `Saved to the inbox: ${url}` }],
-        structuredContent: { id: row.id, url, created_at: row.created_at.toISOString() },
+        content: [
+          {
+            type: "text",
+            text: row.duplicate ? `Already in the inbox (same artifact_url): ${url}` : `Saved to the inbox: ${url}`,
+          },
+        ],
+        structuredContent: { id: row.id, url, created_at: row.created_at.toISOString(), duplicate: row.duplicate },
       };
     },
   );
