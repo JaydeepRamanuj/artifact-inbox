@@ -1,0 +1,165 @@
+import "server-only";
+import { db } from "./db";
+
+export const MAX_HTML_BYTES = 4 * 1024 * 1024;
+export const PAGE_SIZE = 30;
+
+export type ReportMeta = {
+  id: string;
+  task: string;
+  title: string;
+  summary: string;
+  tags: string[];
+  artifact_url: string | null;
+  created_at: Date;
+  read_at: Date | null;
+  starred: boolean;
+};
+
+export type NewReport = {
+  task: string;
+  title: string;
+  summary?: string;
+  tags?: string[];
+  artifact_url?: string;
+  html: string;
+};
+
+/** Normalise a task name into a stable slug, e.g. "Daily News Digest" -> "daily-news-digest". */
+export function taskSlug(s: string) {
+  return (
+    s
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 80) || "untitled"
+  );
+}
+
+/** Rough HTML -> text, used only for search. */
+export function htmlToText(html: string) {
+  return html
+    .replace(/<(script|style|noscript|template)[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 200_000);
+}
+
+export function validateNewReport(r: NewReport): string | null {
+  if (!r.html || typeof r.html !== "string") return "html is required";
+  if (Buffer.byteLength(r.html, "utf8") > MAX_HTML_BYTES)
+    return `html is larger than ${MAX_HTML_BYTES / 1024 / 1024} MB`;
+  if (!/<html[\s>]|<!doctype html/i.test(r.html.slice(0, 2000)))
+    return "html must be a full HTML document (start with <!DOCTYPE html>)";
+  if (!r.title?.trim()) return "title is required";
+  if (!r.task?.trim()) return "task is required";
+  if (r.artifact_url && !/^https:\/\//.test(r.artifact_url))
+    return "artifact_url must be an https URL";
+  return null;
+}
+
+export async function createReport(r: NewReport) {
+  const sql = await db();
+  const [row] = await sql<{ id: string; created_at: Date }[]>`
+    INSERT INTO reports (task, title, summary, tags, artifact_url, html, plain_text)
+    VALUES (
+      ${taskSlug(r.task)},
+      ${r.title.trim().slice(0, 300)},
+      ${(r.summary ?? "").trim().slice(0, 1000)},
+      ${(r.tags ?? []).map((t) => t.trim().toLowerCase()).filter(Boolean).slice(0, 20)},
+      ${r.artifact_url ?? null},
+      ${r.html},
+      ${htmlToText(r.html)}
+    )
+    RETURNING id, created_at`;
+  return row;
+}
+
+export type ListFilter = {
+  task?: string;
+  q?: string;
+  view?: "all" | "unread" | "starred";
+  page?: number;
+};
+
+export async function listReports(f: ListFilter = {}) {
+  const sql = await db();
+  const page = Math.max(1, f.page ?? 1);
+  const like = f.q ? `%${f.q.replace(/[%_\\]/g, "\\$&")}%` : null;
+  const rows = await sql<ReportMeta[]>`
+    SELECT id, task, title, summary, tags, artifact_url, created_at, read_at, starred
+    FROM reports
+    WHERE true
+      ${f.task ? sql`AND task = ${f.task}` : sql``}
+      ${f.view === "unread" ? sql`AND read_at IS NULL` : sql``}
+      ${f.view === "starred" ? sql`AND starred` : sql``}
+      ${
+        like
+          ? sql`AND (title ILIKE ${like} OR summary ILIKE ${like} OR task ILIKE ${like}
+                 OR plain_text ILIKE ${like} OR ${f.q!.toLowerCase()} = ANY(tags))`
+          : sql``
+      }
+    ORDER BY created_at DESC
+    LIMIT ${PAGE_SIZE + 1} OFFSET ${(page - 1) * PAGE_SIZE}`;
+  return { rows: rows.slice(0, PAGE_SIZE), hasMore: rows.length > PAGE_SIZE, page };
+}
+
+export async function listTasks() {
+  const sql = await db();
+  return sql<{ task: string; total: number; unread: number; last_at: Date }[]>`
+    SELECT task,
+           count(*)::int AS total,
+           count(*) FILTER (WHERE read_at IS NULL)::int AS unread,
+           max(created_at) AS last_at
+    FROM reports GROUP BY task ORDER BY max(created_at) DESC`;
+}
+
+export async function getReport(id: string) {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+  const sql = await db();
+  const [row] = await sql<(ReportMeta & { html: string })[]>`
+    SELECT id, task, title, summary, tags, artifact_url, created_at, read_at, starred, html
+    FROM reports WHERE id = ${id}`;
+  return row ?? null;
+}
+
+/** Previous (older) and next (newer) report in the same task. */
+export async function neighbours(r: ReportMeta) {
+  const sql = await db();
+  const [older] = await sql<{ id: string }[]>`
+    SELECT id FROM reports WHERE task = ${r.task} AND created_at < ${r.created_at}
+    ORDER BY created_at DESC LIMIT 1`;
+  const [newer] = await sql<{ id: string }[]>`
+    SELECT id FROM reports WHERE task = ${r.task} AND created_at > ${r.created_at}
+    ORDER BY created_at ASC LIMIT 1`;
+  return { older: older?.id ?? null, newer: newer?.id ?? null };
+}
+
+export async function setRead(id: string, read: boolean) {
+  const sql = await db();
+  await sql`UPDATE reports SET read_at = ${read ? sql`now()` : null} WHERE id = ${id}`;
+}
+
+export async function setStarred(id: string, starred: boolean) {
+  const sql = await db();
+  await sql`UPDATE reports SET starred = ${starred} WHERE id = ${id}`;
+}
+
+export async function deleteReport(id: string) {
+  const sql = await db();
+  await sql`DELETE FROM reports WHERE id = ${id}`;
+}
+
+export async function markAllRead(task?: string) {
+  const sql = await db();
+  await sql`UPDATE reports SET read_at = now()
+            WHERE read_at IS NULL ${task ? sql`AND task = ${task}` : sql``}`;
+}
